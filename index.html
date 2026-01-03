@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>GPU Benchmark Diagnostic</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="hud">
+  <header class="top">
+    <h1>GPU BENCHMARK</h1>
+    <div id="status" class="status-ok">SYSTEM READY</div>
+  </header>
+
+  <section class="content">
+    <div class="viewport">
+      <canvas id="gpuCanvas"></canvas>
+      <div class="overlay">LIVE GPU LOAD</div>
+    </div>
+
+    <div class="panel">
+      <div class="stat"><span>Latency</span><strong id="ms">0</strong><em>ms</em></div>
+      <div class="stat"><span>VRAM</span><strong id="vram">0</strong><em>MB</em></div>
+      <div class="stat"><span>Rank</span><strong id="rank">–</strong></div>
+      <div class="stat"><span>Percentile</span><strong id="percentile">–</strong></div>
+
+      <label>Stress Intensity</label>
+      <input id="stress" type="range" min="1" max="128" value="10">
+
+      <button onclick="generateReport()">Generate Report</button>
+    </div>
+  </section>
+</div>
+
+<script>
+const canvas = document.getElementById('gpuCanvas');
+const worker = new Worker('worker.js');
+const offscreen = canvas.transferControlToOffscreen();
+worker.postMessage({ type: 'INIT', canvas: offscreen }, [offscreen]);
+
+stress.oninput = e =>
+  worker.postMessage({ type: 'SET_STRESS', value: e.target.value });
+
+let lastReport=null;
+const DB_KEY='gpu_rank_db';
+
+worker.onmessage=e=>{
+  if(e.data.type==='UPDATE'){
+    ms.innerText=e.data.ms.toFixed(2);
+    vram.innerText=e.data.vram;
+  }
+  if(e.data.type==='REPORT'){
+    lastReport=e.data.report;
+    saveResult(lastReport);
+  }
+  if(e.data.type==='ERROR'){
+    status.innerText='BUG DETECTED';
+    status.className='status-fail';
+  }
+};
+
+function generateReport(){
+  worker.postMessage({type:'EXPORT_REPORT'});
+}
+
+function loadDB(){
+  return JSON.parse(localStorage.getItem(DB_KEY)||'[]');
+}
+
+function saveResult(r){
+  const db=loadDB();
+  db.push(r);
+  localStorage.setItem(DB_KEY,JSON.stringify(db));
+  updateRanking(db);
+}
+
+function updateRanking(db){
+  db.sort((a,b)=>b.benchmarkScore-a.benchmarkScore);
+  const rank=db.findIndex(x=>x.timestamp===lastReport.timestamp)+1;
+  const pct=Math.round((1-rank/db.length)*100);
+  document.getElementById('rank').innerText='#'+rank;
+  document.getElementById('percentile').innerText=pct+'%';
+}
+</script>
+</body>
+</html>
